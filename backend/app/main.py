@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .analyzers.website import analyze_website
+from .engine.assessment import assess_website
 from .security import UnsafeTarget
 
 app = FastAPI(title="Sentrix")
@@ -38,7 +38,7 @@ class UrlRequest(BaseModel):
 async def website_endpoint(body: UrlRequest, request: Request):
     check_rate_limit(request)
     try:
-        return await analyze_website(body.url)
+        return await assess_website(body.url)
     except UnsafeTarget as e:
         raise HTTPException(status_code=400, detail=str(e))
 
