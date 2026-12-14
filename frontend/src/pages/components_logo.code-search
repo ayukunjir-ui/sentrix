@@ -1,0 +1,24 @@
+# Query: components/logo
+# ContextLines: 1
+
+4 results - 4 files
+
+frontend\src\pages\BusinessDashboard.jsx:
+  5  import { supabase } from "../lib/supabase";
+  6: import Logo from "../components/Logo";
+  7  
+
+frontend\src\pages\PersonalDashboard.jsx:
+  5  import { supabase } from "../lib/supabase";
+  6: import Logo from "../components/Logo";
+  7  
+
+frontend\src\pages\WorkspaceAccess.jsx:
+  5  import { supabase } from "../lib/supabase";
+  6: import Logo from "../components/Logo";
+  7  
+
+frontend\src\pages\WorkspaceSelect.jsx:
+  4  import { useNavigate } from "react-router-dom";
+  5: import Logo from "../components/Logo";
+  6  
