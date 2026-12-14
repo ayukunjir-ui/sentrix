@@ -1,9 +1,9 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import Logo from "../components/logo";
+import RiskMeter from "../components/RiskMeter";
 
 /* -------------------------------------------------------
    SENTRIX BUSINESS DASHBOARD
@@ -837,13 +837,17 @@ function WebsiteAnalyzer() {
   const [error, setError] = useState("");
 
   const validUrl = (() => {
-    try {
-      const parsed = new URL(url.trim());
-      return ["http:", "https:"].includes(parsed.protocol);
-    } catch {
-      return false;
-    }
-  })();
+  try {
+    const parsed = new URL(url.trim());
+
+    return (
+      ["http:", "https:"].includes(parsed.protocol) &&
+      parsed.hostname.includes(".")
+    );
+  } catch {
+    return false;
+  }
+})();
 
   async function analyseWebsite(event) {
     event.preventDefault();
@@ -961,7 +965,7 @@ function WebsiteAnalyzer() {
               SENTRIX backend. Depending on the analysis, URL information may
               be checked against external threat-intelligence services.
             </span>
-          </label>
+                   </label>
         </form>
 
         {error && (
@@ -997,19 +1001,47 @@ function WebsiteAnalyzer() {
               <StatusPill color="green">RESPONSE RECEIVED</StatusPill>
             </div>
 
+            <div className="mt-5">
+              <RiskMeter
+                score={result.risk_score ?? result.score}
+                riskLevel={result.risk_level}
+                variant="detailed"
+                disclaimer={result.disclaimer || "This automated assessment is not a guarantee that a website is safe."}
+              />
+            </div>
+
             <div className="mt-5 rounded-xl border border-ink-700 bg-ink-950/70 p-4">
               <p className="mb-3 text-[10px] font-semibold tracking-wider text-mist-500">
-                RAW ANALYSIS DATA
+                SECURITY FINDINGS
               </p>
 
-              <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words text-xs leading-6 text-mist-300">
-                {JSON.stringify(result, null, 2)}
-              </pre>
+              {Array.isArray(result.findings) && result.findings.length > 0 ? (
+                <div className="space-y-3">
+                  {result.findings.map((finding, index) => (
+                    <div key={finding.id || `${finding.title || finding.name || "finding"}-${index}`} className="rounded-xl border border-ink-700 bg-ink-900/70 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-mist-100">
+                          {finding.title || finding.name || finding.check || `Finding ${index + 1}`}
+                        </p>
+                        <StatusPill color={(finding.severity || "info").toLowerCase() === "high" ? "red" : (finding.severity || "info").toLowerCase() === "medium" ? "yellow" : "cyan"}>
+                          {(finding.severity || "Informational").toString().toUpperCase()}
+                        </StatusPill>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-mist-400">
+                        {finding.description || finding.message || finding.detail || "Review this finding in the context of the website."}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs leading-5 text-mist-500">
+                  No individual findings were returned for this assessment. This does not prove that the website is safe.
+                </p>
+              )}
             </div>
 
             <p className="mt-4 text-[11px] leading-5 text-mist-500">
-              Review the complete findings before making a security decision.
-              A scan is an assessment, not a guarantee that a website is safe.
+              Review the findings before making a security decision. A scan is an assessment, not a guarantee that a website is safe.
             </p>
 
             <button
@@ -1166,128 +1198,241 @@ function BusinessInsights({ scans, historyEnabled }) {
 }
 
 /* -------------------------------------------------------
+   BUSINESS WORKSPACE SETUP
+------------------------------------------------------- */
+
+function BusinessWorkspaceSetup({ onWorkspaceReady }) {
+  const [mode, setMode] = useState("create");
+  const [companyName, setCompanyName] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+
+    if (mode === "create" && !companyName.trim()) {
+      setError("Enter your company name to continue.");
+      return;
+    }
+
+    if (mode === "join" && !inviteCode.trim()) {
+      setError("Enter the invitation code shared by your company administrator.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const { data, error: rpcError } = await supabase.rpc(
+        mode === "create" ? "create_workspace" : "join_workspace_with_invite",
+        mode === "create"
+          ? { workspace_name: companyName.trim(), workspace_type: "business" }
+          : { p_invite_code: inviteCode.trim() }
+      );
+
+      if (rpcError) throw rpcError;
+
+      const newWorkspaceId =
+        typeof data === "string"
+          ? data
+          : data?.workspace_id || data?.id || data?.[0]?.workspace_id || data?.[0]?.id;
+
+      if (!newWorkspaceId) {
+        throw new Error("The workspace action completed, but no workspace ID was returned. Check the Supabase function response.");
+      }
+
+      const { data: workspaceData, error: workspaceError } = await supabase
+        .from("workspaces")
+        .select("id,name,type,created_at")
+        .eq("id", newWorkspaceId)
+        .single();
+
+      if (workspaceError) throw workspaceError;
+      if (workspaceData.type !== "business") {
+        throw new Error("That invitation does not belong to a business workspace.");
+      }
+
+      onWorkspaceReady(workspaceData, mode === "create" ? "owner" : "member");
+    } catch (err) {
+      console.error("Business workspace setup error:", err);
+      setError(err.message || "We couldn't complete that workspace action. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mb-8 overflow-hidden rounded-3xl border border-signal-400/25 bg-gradient-to-br from-signal-400/[0.09] via-ink-900/95 to-ink-950 p-5 shadow-[0_0_55px_rgba(6,182,212,0.07)] sm:p-7">
+      <p className="text-[10px] font-semibold tracking-[0.25em] text-signal-400">BUSINESS WORKSPACE</p>
+      <h2 className="mt-3 text-2xl font-semibold text-mist-100">Set up your organisation.</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-mist-400">
+        Create a SENTRIX workspace for your company, or join an existing one using an invitation code from its owner or administrator.
+      </p>
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={() => { setMode("create"); setError(""); }} className={`rounded-xl border p-4 text-left transition ${mode === "create" ? "border-signal-400/50 bg-signal-400/10" : "border-ink-700 bg-ink-950/50 hover:border-ink-500"}`}>
+          <span className="text-sm font-semibold text-mist-100">Create a company</span>
+          <span className="mt-1 block text-xs text-mist-500">Start a new business workspace.</span>
+        </button>
+        <button type="button" onClick={() => { setMode("join"); setError(""); }} className={`rounded-xl border p-4 text-left transition ${mode === "join" ? "border-signal-400/50 bg-signal-400/10" : "border-ink-700 bg-ink-950/50 hover:border-ink-500"}`}>
+          <span className="text-sm font-semibold text-mist-100">Join your company</span>
+          <span className="mt-1 block text-xs text-mist-500">Use an invitation code to join.</span>
+        </button>
+      </div>
+
+      <form onSubmit={submit} className="mt-5 space-y-3">
+        {mode === "create" ? (
+          <label className="block text-xs font-medium text-mist-300">
+            Company name
+            <input value={companyName} onChange={(event) => setCompanyName(event.target.value)} maxLength={100} required placeholder="e.g. Acme Technologies" className="mt-2 w-full rounded-xl border border-ink-600 bg-ink-950/80 px-4 py-3 text-sm text-mist-100 outline-none transition placeholder:text-mist-600 focus:border-signal-400/60" />
+          </label>
+        ) : (
+          <label className="block text-xs font-medium text-mist-300">
+            Company invitation code
+            <input value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} maxLength={100} required placeholder="Paste your invitation code" className="mt-2 w-full rounded-xl border border-ink-600 bg-ink-950/80 px-4 py-3 text-sm text-mist-100 outline-none transition placeholder:text-mist-600 focus:border-signal-400/60" />
+          </label>
+        )}
+
+        {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs leading-5 text-danger">{error}</p>}
+
+        <button type="submit" disabled={loading} className="w-full rounded-xl bg-signal-400 px-5 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-50 sm:w-auto">
+          {loading ? "Please wait..." : mode === "create" ? "Create business workspace →" : "Join business workspace →"}
+        </button>
+      </form>
+
+      <p className="mt-4 text-[10px] leading-5 text-mist-600">Joining requires a valid invitation code. A company name alone does not grant access.</p>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------
    TEAM MANAGEMENT
-   Team directory and invitations need backend support.
 ------------------------------------------------------- */
 
 function TeamManagement({ workspace, role }) {
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteMessage, setInviteMessage] = useState("");
+  const [members, setMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [inviteCode, setInviteCode] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const canManage = ["owner", "admin"].includes((role || "").toLowerCase());
 
-  const canManage = ["owner", "admin"].includes(
-    (role || "").toLowerCase()
-  );
+  useEffect(() => {
+    let active = true;
+    async function loadMembers() {
+      if (!workspace?.id) return;
+      setLoadingMembers(true);
+      const { data, error } = await supabase.rpc("list_workspace_members", {
+        p_workspace_id: workspace.id,
+      });
+      if (!active) return;
+      if (error) {
+        console.error("Team member loading error:", error);
+        setInviteError("The team directory could not be loaded. Apply the SENTRIX workspace SQL setup and try again.");
+      } else {
+        setMembers(Array.isArray(data) ? data : []);
+      }
+      setLoadingMembers(false);
+    }
+    loadMembers();
+    return () => { active = false; };
+  }, [workspace?.id]);
 
-  function prepareInvite(event) {
-    event.preventDefault();
-
-    setInviteMessage(
-      "The invitation interface is ready, but invitation delivery and membership management have not been connected to the backend yet."
-    );
+  async function generateInvite() {
+    setCreatingInvite(true);
+    setInviteError("");
+    setInviteCode("");
+    try {
+      const { data, error } = await supabase.rpc("create_workspace_invitation", {
+        p_workspace_id: workspace.id,
+        p_expires_in_days: 7,
+        p_max_uses: 1,
+      });
+      if (error) throw error;
+      setInviteCode(typeof data === "string" ? data : data?.invite_code || "");
+      if (!data) throw new Error("No invitation code was returned.");
+    } catch (err) {
+      console.error("Invitation creation error:", err);
+      setInviteError(err.message || "Could not create an invitation code.");
+    } finally {
+      setCreatingInvite(false);
+    }
   }
 
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-3">
-        <StatCard
-          label="Workspace"
-          value="Active"
-          detail="Current business workspace"
-          icon="◈"
-        />
-
-        <StatCard
-          label="Your role"
-          value={role || "Unknown"}
-          detail="Your workspace permissions"
-          icon="♙"
-          delay={0.08}
-        />
-
-        <StatCard
-          label="Team members"
-          value="—"
-          detail="Member directory not connected"
-          icon="⌁"
-          delay={0.16}
-        />
+        <StatCard label="Workspace" value="Active" detail="Current business workspace" icon="◈" />
+        <StatCard label="Your role" value={role || "Unknown"} detail="Your workspace permissions" icon="♙" delay={0.08} />
+        <StatCard label="Team members" value={loadingMembers ? "…" : members.length} detail="Current workspace membership" icon="⌁" delay={0.16} />
       </div>
 
       <Panel>
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            <p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">
-              ORGANISATION
-            </p>
-
-            <h3 className="mt-2 text-xl font-semibold text-mist-100">
-              {workspace?.name || "Your business workspace"}
-            </h3>
-
-            <p className="mt-2 text-xs text-mist-500">
-              Manage access to your SENTRIX workspace.
-            </p>
+            <p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">ORGANISATION</p>
+            <h3 className="mt-2 text-xl font-semibold text-mist-100">{workspace?.name || "Your business workspace"}</h3>
+            <p className="mt-2 text-xs text-mist-500">Manage access to your SENTRIX workspace.</p>
           </div>
-
-          <StatusPill color={canManage ? "green" : "grey"}>
-            {canManage ? "MANAGEMENT ROLE" : "MEMBER ACCESS"}
-          </StatusPill>
+          <StatusPill color={canManage ? "green" : "grey"}>{canManage ? "MANAGEMENT ROLE" : "MEMBER ACCESS"}</StatusPill>
         </div>
       </Panel>
 
       <Panel>
         <div className="mb-5">
           <h3 className="font-semibold text-mist-100">Invite a team member</h3>
-          <p className="mt-2 text-xs leading-5 text-mist-500">
-            Invite colleagues to join your organisation's security workspace.
-          </p>
+          <p className="mt-2 text-xs leading-5 text-mist-500">Generate a one-time invitation code. Share it privately with the colleague who should join this company.</p>
         </div>
-
         {canManage ? (
-          <form onSubmit={prepareInvite}>
-            <label className="mb-2 block text-xs text-mist-300">
-              Work email address
-            </label>
-
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                type="email"
-                required
-                value={inviteEmail}
-                onChange={(event) => {
-                  setInviteEmail(event.target.value);
-                  setInviteMessage("");
-                }}
-                placeholder="colleague@company.com"
-                className="min-w-0 flex-1 rounded-xl border border-ink-600 bg-ink-950/80 px-4 py-3 text-sm text-mist-100 outline-none transition placeholder:text-mist-600 focus:border-signal-400/60"
-              />
-
-              <button
-                type="submit"
-                className="rounded-xl bg-signal-400 px-5 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200"
-              >
-                Prepare invitation →
-              </button>
-            </div>
-
-            {inviteMessage && (
-              <p className="mt-4 rounded-xl border border-warn/20 bg-warn/5 p-3 text-xs leading-5 text-warn">
-                {inviteMessage}
-              </p>
+          <div>
+            <button type="button" onClick={generateInvite} disabled={creatingInvite || !workspace?.id} className="rounded-xl bg-signal-400 px-5 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200 disabled:opacity-50">
+              {creatingInvite ? "Generating..." : "Generate invitation code →"}
+            </button>
+            {inviteCode && (
+              <div className="mt-4 rounded-xl border border-signal-400/25 bg-signal-400/5 p-4">
+                <p className="text-[10px] font-semibold tracking-wider text-signal-400">ONE-TIME INVITATION CODE · EXPIRES IN 7 DAYS</p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <code className="min-w-0 flex-1 break-all rounded-lg bg-ink-950 p-3 text-sm text-mist-100">{inviteCode}</code>
+                  <button type="button" onClick={() => navigator.clipboard?.writeText(inviteCode)} className="rounded-lg border border-ink-600 px-4 py-2 text-xs text-mist-300 hover:border-signal-400/40">Copy code</button>
+                </div>
+                <p className="mt-2 text-[10px] text-mist-500">This code can be used once. Treat it like a password and share it only with the intended colleague.</p>
+              </div>
             )}
-          </form>
+          </div>
         ) : (
-          <p className="rounded-xl border border-ink-700 bg-ink-950/60 p-4 text-xs leading-5 text-mist-500">
-            Only workspace owners and administrators can manage invitations.
-          </p>
+          <p className="rounded-xl border border-ink-700 bg-ink-950/60 p-4 text-xs leading-5 text-mist-500">Only workspace owners and administrators can generate invitation codes.</p>
         )}
+        {inviteError && <p role="alert" className="mt-3 rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs leading-5 text-danger">{inviteError}</p>}
       </Panel>
 
-      <EmptyFeature
-        icon="♙"
-        title="Team directory is not connected yet"
-        text="Your workspace membership system exists, but the member directory, invitation delivery, role management and employee activity views still need their backend and database workflows."
-      />
+      <Panel>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-mist-100">Company members</h3>
+            <p className="mt-1 text-xs text-mist-500">Names and roles registered in this workspace.</p>
+          </div>
+          <StatusPill color="cyan">{members.length} MEMBERS</StatusPill>
+        </div>
+        {loadingMembers ? (
+          <p className="text-xs text-mist-500">Loading team directory...</p>
+        ) : members.length ? (
+          <div className="divide-y divide-ink-700">
+            {members.map((member, index) => (
+              <div key={`${member.user_id || member.display_name || "member"}-${index}`} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-mist-100">{member.display_name || "Team member"}</p>
+                  <p className="mt-1 text-[10px] text-mist-500">Joined {member.joined_at ? new Date(member.joined_at).toLocaleDateString() : "date unavailable"}</p>
+                </div>
+                <StatusPill color={member.role === "owner" || member.role === "admin" ? "green" : "grey"}>{member.role || "member"}</StatusPill>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs leading-5 text-mist-500">No member records were returned yet. Your workspace owner will appear here once the database setup is applied.</p>
+        )}
+      </Panel>
     </div>
   );
 }
@@ -1949,20 +2094,18 @@ export default function BusinessDashboard() {
         if (!resolvedWorkspaceId) {
           const { data: memberships, error: membershipError } = await supabase
             .from("workspace_members")
-            .select("workspace_id,role,joined_at")
+            .select("workspace_id,role,joined_at,workspaces!inner(id,type)")
             .eq("user_id", currentUser.id)
+            .eq("workspaces.type", "business")
             .order("joined_at", { ascending: false })
             .limit(10);
 
           if (membershipError) throw membershipError;
 
-          const businessMembership = (memberships || []).find(
-            (membership) => membership.workspace_id
-          );
+          const businessMembership = (memberships || [])[0];
 
           if (businessMembership) {
             resolvedWorkspaceId = businessMembership.workspace_id;
-
             if (active) setRole(businessMembership.role || "");
           }
         }
@@ -1978,6 +2121,8 @@ export default function BusinessDashboard() {
 
           if (workspaceData && workspaceData.type === "business" && active) {
             setWorkspace(workspaceData);
+          } else if (active) {
+            setWorkspace(null);
           }
 
           const { data: membershipData, error: membershipError } =
@@ -2446,6 +2591,16 @@ export default function BusinessDashboard() {
                   exit={{ opacity: 0, y: -12 }}
                   transition={{ duration: 0.35 }}
                 >
+                  {!workspace && (
+                    <BusinessWorkspaceSetup
+                      onWorkspaceReady={(newWorkspace, newRole) => {
+                        setWorkspace(newWorkspace);
+                        setRole(newRole);
+                        setSelected("overview");
+                      }}
+                    />
+                  )}
+
                   {/* HERO */}
                   <div className="mb-9">
                     <p className="mb-3 text-[10px] font-semibold tracking-[0.3em] text-signal-400">
@@ -2554,6 +2709,17 @@ export default function BusinessDashboard() {
                     <ActivityGraph scans={historyEnabled ? scans : []} />
                     <RiskDistribution scans={historyEnabled ? scans : []} />
                   </div>
+
+                  {historyEnabled && scans[0] && (
+                    <div className="mb-7">
+                      <RiskMeter
+                        score={scans[0].score}
+                        riskLevel={scans[0].risk_level}
+                        variant="compact"
+                        disclaimer="This is your latest saved scan, not an organisation-wide risk rating. A low score does not guarantee that a website is safe."
+                      />
+                    </div>
+                  )}
 
                   {/* DAILY TIP */}
                   <div className="mb-7">

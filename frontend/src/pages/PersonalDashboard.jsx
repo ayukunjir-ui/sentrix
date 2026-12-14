@@ -1,9 +1,9 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import Logo from "../components/logo";
+import RiskMeter from "../components/RiskMeter";
 
 const NAV = [
   { id: "overview", label: "Overview", icon: "◈" },
@@ -282,6 +282,54 @@ function CookiePrank({ onClose }) {
               </motion.div>
             )}
           </AnimatePresence>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/* Explicit opt-in for account-level scan history. */
+function HistoryConsentModal({ onEnable, onDecline, busy }) {
+  return (
+    <motion.div
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#02060d]/85 px-5 backdrop-blur-xl"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 24, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 12, scale: 0.98 }}
+        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-signal-400/25 bg-[#071321]/95 p-7 shadow-[0_0_90px_rgba(34,211,238,.12)] sm:p-9"
+      >
+        <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-signal-400/10 blur-[85px]" />
+        <div className="relative">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-signal-400/25 bg-signal-400/10 text-2xl text-signal-400">◷</div>
+          <p className="mt-6 text-[10px] font-semibold tracking-[0.25em] text-signal-400">YOUR CHOICE · OPTIONAL FEATURE</p>
+          <h2 className="mt-3 text-3xl font-semibold text-mist-100">Enable Security History?</h2>
+          <p className="mt-4 text-sm leading-6 text-mist-400">
+            SENTRIX can save your future website scan results to your account so you can review activity, see trends and receive recommendations based on previous scans.
+          </p>
+          <div className="mt-5 rounded-xl border border-ink-700 bg-ink-950/70 p-4">
+            <p className="text-xs font-semibold text-mist-200">If you enable it:</p>
+            <ul className="mt-2 space-y-2 text-xs leading-5 text-mist-400">
+              <li>• Website URLs, risk levels, scores, findings and scan dates are saved.</li>
+              <li>• Your history is linked to your account and protected by row-level security.</li>
+              <li>• You can switch it off later in Settings. Turning it off stops future saves; it does not automatically erase existing records.</li>
+            </ul>
+          </div>
+          <p className="mt-4 text-[10px] leading-5 text-mist-500">
+            This is separate from running a scan. Submitted URLs are processed by SENTRIX and may be checked with external threat-intelligence services as explained in the analyzer.
+          </p>
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+            <button onClick={onEnable} disabled={busy} className="flex-1 rounded-xl bg-signal-400 px-5 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200 disabled:opacity-50">
+              {busy ? "Saving preference..." : "Enable Security History"}
+            </button>
+            <button onClick={onDecline} disabled={busy} className="rounded-xl border border-ink-600 px-5 py-3 text-xs font-medium text-mist-300 transition hover:border-signal-400/40 hover:text-mist-100 disabled:opacity-50">
+              Not now
+            </button>
+          </div>
         </div>
       </motion.div>
     </motion.div>
@@ -1173,7 +1221,130 @@ function EmptyFeature({ title, text }) {
   );
 }
 
-function FeaturePanel({ selected, scans, historyEnabled, onBack }) {
+/* -------------------------------------------------------
+   PERSONAL WEBSITE ANALYSER
+------------------------------------------------------- */
+
+function PersonalWebsiteAnalyzer({ onScanSaved }) {
+  const [url, setUrl] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+
+  const validUrl = (() => {
+    try {
+      const parsed = new URL(url.trim());
+      return ["http:", "https:"].includes(parsed.protocol) && parsed.hostname.includes(".");
+    } catch {
+      return false;
+    }
+  })();
+
+  async function analyseWebsite(event) {
+    event.preventDefault();
+    setError("");
+    setResult(null);
+    if (!validUrl) {
+      setError("Enter a valid website URL, including https://.");
+      return;
+    }
+    if (!consent) {
+      setError("Please confirm that you understand how website checks work.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch("/api/analyze/website", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || data.message || "The website analysis could not be completed.");
+      }
+      setResult(data);
+      if (onScanSaved) {
+        await onScanSaved(url.trim(), data);
+      }
+    } catch (err) {
+      console.error("Personal website analysis error:", err);
+      setError(err.message?.includes("Failed to fetch")
+        ? "The SENTRIX analysis service could not be reached. Check that the backend is running."
+        : err.message || "Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function clearResult() {
+    setUrl("");
+    setConsent(false);
+    setResult(null);
+    setError("");
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="overflow-hidden rounded-2xl border border-signal-400/20 bg-gradient-to-br from-sky-400/[0.08] via-ink-900/90 to-ink-900/80 p-5 sm:p-7">
+        <p className="text-[10px] font-semibold tracking-[0.25em] text-signal-400">WEBSITE SECURITY ANALYSIS</p>
+        <h3 className="mt-3 text-2xl font-semibold text-mist-100">Check a website before you trust it.</h3>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-mist-400">Review website security signals and available threat-intelligence findings before relying on an unfamiliar destination.</p>
+
+        <form onSubmit={analyseWebsite} className="mt-7">
+          <label className="mb-2 block text-xs font-medium text-mist-300">Website URL</label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input type="url" value={url} onChange={(event) => { setUrl(event.target.value); setError(""); }} placeholder="https://example.com" maxLength={2048} className="min-w-0 flex-1 rounded-xl border border-ink-600 bg-ink-950/80 px-4 py-3 text-sm text-mist-100 outline-none transition placeholder:text-mist-600 focus:border-signal-400/60" />
+            <button type="submit" disabled={loading || !validUrl || !consent} className="rounded-xl bg-signal-400 px-6 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">{loading ? "Analysing..." : "Analyse website →"}</button>
+          </div>
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-ink-700 bg-ink-950/50 p-3">
+            <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5 accent-cyan-400" />
+            <span className="text-[11px] leading-5 text-mist-500">I understand that the submitted URL will be processed by the SENTRIX backend. Depending on the analysis, URL information may be checked against external threat-intelligence services.</span>
+          </label>
+        </form>
+        {error && <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs leading-5 text-danger">{error}</div>}
+      </div>
+
+      <AnimatePresence>
+        {result && (
+          <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="rounded-2xl border border-ink-700 bg-ink-900/80 p-5">
+            <p className="text-[10px] font-semibold tracking-[0.2em] text-signal-400">ANALYSIS RESPONSE</p>
+            <h3 className="mt-2 text-xl font-semibold text-mist-100">Analysis completed</h3>
+            <p className="mt-2 break-all text-xs text-mist-500">{url}</p>
+            <div className="mt-5">
+              <RiskMeter score={result.risk_score ?? result.score} riskLevel={result.risk_level} variant="detailed" disclaimer={result.disclaimer || "This automated assessment is not a guarantee that a website is safe."} />
+            </div>
+            <div className="mt-5 rounded-xl border border-ink-700 bg-ink-950/70 p-4">
+              <p className="mb-3 text-[10px] font-semibold tracking-wider text-mist-500">SECURITY FINDINGS</p>
+              {Array.isArray(result.findings) && result.findings.length ? (
+                <div className="space-y-3">
+                  {result.findings.map((finding, index) => (
+                    <div key={finding.id || `${finding.title || finding.name || "finding"}-${index}`} className="rounded-xl border border-ink-700 bg-ink-900/70 p-3">
+                      <p className="text-sm font-medium text-mist-100">{finding.title || finding.name || finding.check || `Finding ${index + 1}`}</p>
+                      <p className="mt-2 text-xs leading-5 text-mist-400">{finding.description || finding.message || finding.detail || "Review this finding in the context of the website."}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs leading-5 text-mist-500">No individual findings were returned. This does not prove that the website is safe.</p>
+              )}
+            </div>
+            <p className="mt-4 text-[11px] leading-5 text-mist-500">A scan is an assessment, not a guarantee that a website is safe.</p>
+            <button onClick={clearResult} className="mt-5 rounded-xl border border-ink-600 px-4 py-2.5 text-xs text-mist-400 transition hover:border-signal-400/40 hover:text-signal-400">Clear result</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="rounded-2xl border border-ink-700 bg-ink-900/60 p-4">
+        <p className="text-xs font-medium text-mist-300">External analysis notice</p>
+        <p className="mt-2 text-[11px] leading-5 text-mist-500">Submitted URLs are processed by the SENTRIX backend and may be checked with external threat-intelligence services. Do not submit private, internal or confidential URLs.</p>
+      </div>
+    </div>
+  );
+}
+
+function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle, historyBusy, onScanSaved }) {
   const content = {
     website: {
       eyebrow: "PERSONAL SECURITY",
@@ -1262,23 +1433,41 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack }) {
                 historyEnabled={historyEnabled}
               />
             </div>
+          ) : selected === "website" ? (
+            <PersonalWebsiteAnalyzer onScanSaved={onScanSaved} />
           ) : selected === "email" ? (
             <EmailBreachChecker />
           ) : selected === "settings" ? (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-ink-700 bg-ink-950/50 p-5">
-                <h3 className="font-semibold text-mist-100">
-                  Account preferences
-                </h3>
-                <p className="mt-2 text-sm text-mist-500">
-                  Account and security-history controls will be connected here.
+              <div className="rounded-2xl border border-signal-400/20 bg-ink-950/60 p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="max-w-xl">
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-signal-400">DATA & PRIVACY</p>
+                    <h3 className="mt-2 text-lg font-semibold text-mist-100">Security History</h3>
+                    <p className="mt-2 text-sm leading-6 text-mist-400">
+                      {historyEnabled
+                        ? "Enabled. Successful website scans can be saved to your account and used for activity graphs and personalised security recommendations."
+                        : "Disabled. SENTRIX will not save new scan history. Enable it to build your activity timeline, statistics and history-based recommendations."}
+                    </p>
+                  </div>
+                  <span className={`w-fit rounded-full border px-3 py-1.5 text-[10px] font-semibold ${historyEnabled ? "border-good/30 bg-good/10 text-good" : "border-ink-600 bg-ink-800 text-mist-400"}`}>
+                    {historyEnabled ? "HISTORY ON" : "HISTORY OFF"}
+                  </span>
+                </div>
+                <button
+                  onClick={() => onHistoryToggle(!historyEnabled)}
+                  disabled={historyBusy}
+                  className={`mt-5 rounded-xl px-5 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${historyEnabled ? "border border-danger/30 bg-danger/10 text-danger hover:bg-danger/15" : "bg-signal-400 text-ink-950 hover:bg-cyan-200"}`}
+                >
+                  {historyBusy ? "Saving..." : historyEnabled ? "Turn off Security History" : "Enable Security History"}
+                </button>
+                <p className="mt-3 text-[10px] leading-5 text-mist-600">
+                  Turning history off stops future saves. Existing saved records remain in your account unless you separately delete them.
                 </p>
               </div>
               <div className="rounded-2xl border border-ink-700 bg-ink-950/50 p-5">
                 <h3 className="font-semibold text-mist-100">Appearance</h3>
-                <p className="mt-2 text-sm text-mist-500">
-                  SENTRIX currently uses its default dark cyan theme.
-                </p>
+                <p className="mt-2 text-sm text-mist-500">SENTRIX currently uses its default dark cyan theme.</p>
               </div>
             </div>
           ) : (
@@ -1439,6 +1628,9 @@ export default function PersonalDashboard() {
   const [user, setUser] = useState(null);
   const [scans, setScans] = useState([]);
   const [historyEnabled, setHistoryEnabled] = useState(false);
+  const [historyConsentOpen, setHistoryConsentOpen] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyNotice, setHistoryNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataError, setDataError] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -1503,7 +1695,7 @@ export default function PersonalDashboard() {
 
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
-          .select("history_enabled")
+          .select("history_enabled,history_consent_decided_at")
           .eq("id", currentUser.id)
           .maybeSingle();
 
@@ -1513,6 +1705,7 @@ export default function PersonalDashboard() {
         if (!active) return;
 
         setHistoryEnabled(enabled);
+        setHistoryConsentOpen(!profile?.history_consent_decided_at);
 
         if (enabled) {
           const { data: history, error: historyError } = await supabase
@@ -1547,6 +1740,79 @@ export default function PersonalDashboard() {
       active = false;
     };
   }, [isGuest]);
+
+  async function changeHistoryPreference(enabled) {
+    if (!user || isGuest) return;
+    setHistoryBusy(true);
+    setDataError("");
+    setHistoryNotice("");
+
+    try {
+      const { error: preferenceError } = await supabase.rpc(
+        "set_scan_history_preference",
+        { p_enabled: enabled }
+      );
+      if (preferenceError) throw preferenceError;
+
+      setHistoryEnabled(enabled);
+      setHistoryConsentOpen(false);
+
+      if (enabled) {
+        const { data: history, error: historyError } = await supabase
+          .from("scan_history")
+          .select("id,url,normalized_url,risk_level,score,created_at,report")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (historyError) throw historyError;
+        setScans(history || []);
+        setHistoryNotice("Security History is enabled. New successful website scans will be saved.");
+      } else {
+        setHistoryNotice("Security History is off. No future scans will be saved; existing records have been kept.");
+      }
+    } catch (error) {
+      console.error("Could not update Security History preference:", error);
+      setDataError(error.message || "We couldn't update your Security History preference. Please try again.");
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function saveWebsiteScan(scanUrl, result) {
+    if (!historyEnabled || !user || isGuest) return;
+
+    try {
+      const parsed = new URL(scanUrl);
+      const normalizedUrl = parsed.toString();
+      const rawScore = Number(result?.risk_score ?? result?.score);
+      const score = Number.isFinite(rawScore)
+        ? Math.max(0, Math.min(100, Math.round(rawScore)))
+        : null;
+      const riskLevel = String(result?.risk_level || "unknown").toLowerCase();
+
+      const { error: saveError } = await supabase.rpc("save_scan_history", {
+        p_url: scanUrl.slice(0, 2048),
+        p_normalized_url: normalizedUrl.slice(0, 2048),
+        p_risk_level: riskLevel,
+        p_score: score,
+        p_report: result || {},
+      });
+      if (saveError) throw saveError;
+
+      const { data: history, error: historyError } = await supabase
+        .from("scan_history")
+        .select("id,url,normalized_url,risk_level,score,created_at,report")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (historyError) throw historyError;
+      setScans(history || []);
+      setHistoryNotice("Scan saved to your Security History.");
+    } catch (error) {
+      console.error("Could not save website scan history:", error);
+      setHistoryNotice("The scan completed, but SENTRIX couldn't save it to history. Check the database RPC and permissions.");
+    }
+  }
 
   const averageScore = useMemo(() => {
     const scored = scans.filter(
@@ -1907,6 +2173,11 @@ export default function PersonalDashboard() {
               {dataError}
             </div>
           )}
+          {historyNotice && (
+            <div className="mb-6 rounded-xl border border-signal-400/20 bg-signal-400/5 px-4 py-3 text-xs leading-5 text-mist-300">
+              {historyNotice}
+            </div>
+          )}
 
           {loading ? (
             <div className="flex min-h-[60vh] flex-col items-center justify-center">
@@ -2005,6 +2276,17 @@ export default function PersonalDashboard() {
                     <RiskDistribution scans={historyEnabled ? scans : []} />
                   </div>
 
+                  {historyEnabled && scans[0] && (
+                    <div className="mb-7">
+                      <RiskMeter
+                        score={scans[0].score}
+                        riskLevel={scans[0].risk_level}
+                        variant="compact"
+                        disclaimer="This is your latest saved website scan. A low score does not guarantee that a website is safe."
+                      />
+                    </div>
+                  )}
+
                   <div className="mb-7">
                     <DailyTipCard />
                   </div>
@@ -2086,6 +2368,9 @@ export default function PersonalDashboard() {
                   onBack={() => goTo("overview")}
                   scans={scans}
                   historyEnabled={historyEnabled}
+                  onHistoryToggle={changeHistoryPreference}
+                  historyBusy={historyBusy}
+                  onScanSaved={saveWebsiteScan}
                 />
               )}
             </AnimatePresence>
@@ -2101,6 +2386,16 @@ export default function PersonalDashboard() {
       <AnimatePresence>
         {showCookiePrank && (
           <CookiePrank onClose={closeCookiePrank} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {historyConsentOpen && !isGuest && !loading && (
+          <HistoryConsentModal
+            onEnable={() => changeHistoryPreference(true)}
+            onDecline={() => changeHistoryPreference(false)}
+            busy={historyBusy}
+          />
         )}
       </AnimatePresence>
 

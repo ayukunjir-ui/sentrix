@@ -1,3 +1,4 @@
+import re
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -8,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .engine.assessment import assess_website
+from .integrations import hibp
 from .security import UnsafeTarget
 
 app = FastAPI(title="Sentrix")
@@ -16,6 +18,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 # Tiny in-memory rate limiter: 10 checks per minute per visitor.
 RATE_LIMIT, WINDOW_SECONDS = 10, 60
 _hits: dict[str, deque] = defaultdict(deque)
+
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def check_rate_limit(request: Request) -> None:
@@ -34,6 +38,10 @@ class UrlRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
+class EmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
 @app.post("/api/analyze/website")
 async def website_endpoint(body: UrlRequest, request: Request):
     check_rate_limit(request)
@@ -41,6 +49,33 @@ async def website_endpoint(body: UrlRequest, request: Request):
         return await assess_website(body.url)
     except UnsafeTarget as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/analyze/email-breach")
+async def email_breach_endpoint(body: EmailRequest, request: Request):
+    check_rate_limit(request)
+
+    email = body.email.strip()
+    if not EMAIL_PATTERN.match(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+
+    result = await hibp.check_email(email)
+    status = result["status"]
+
+    if status == "demo_blocked":
+        raise HTTPException(status_code=400, detail=result["reason"])
+    if status == "rate_limited":
+        raise HTTPException(status_code=429, detail=result["reason"])
+    if status == "unavailable":
+        raise HTTPException(status_code=503, detail=result["reason"])
+
+    return {
+        "found": status == "found",
+        "breaches": result.get("breaches", []),
+        "source": "Have I Been Pwned",
+        "source_url": "https://haveibeenpwned.com/",
+        "demo_mode": hibp.is_demo_mode(),
+    }
 
 
 @app.get("/")
