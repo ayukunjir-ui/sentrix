@@ -14,6 +14,7 @@ import RiskMeter from "../components/RiskMeter";
 const NAV = [
   { id: "overview", label: "Overview", icon: "◈" },
   { id: "website", label: "Website Security", icon: "◎" },
+  { id: "phishing", label: "Anti-Phishing", icon: "⌁" },
   { id: "threats", label: "Threat Monitor", icon: "⌁" },
   { id: "team", label: "Team Management", icon: "♙" },
   { id: "activity", label: "Activity Logs", icon: "◷" },
@@ -1441,62 +1442,272 @@ function TeamManagement({ workspace, role }) {
    THREAT MONITOR
 ------------------------------------------------------- */
 
-function ThreatMonitor() {
-  return (
-    <div className="space-y-5">
-      <div className="grid gap-4 md:grid-cols-3">
-        <StatCard
-          label="Live threat feed"
-          value="—"
-          detail="Not connected yet"
-          icon="⌁"
-        />
+function LinkPhishingChecker() {
+  const [url, setUrl] = useState("");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
 
-        <StatCard
-          label="Active incidents"
-          value="—"
-          detail="Incident tracking unavailable"
-          icon="△"
-          delay={0.08}
-        />
+  const validUrl = (() => {
+    try {
+      const parsed = new URL(url.trim());
+      return ["http:", "https:"].includes(parsed.protocol) && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  })();
 
-        <StatCard
-          label="Threat alerts"
-          value="—"
-          detail="No organisation alert feed"
-          icon="◎"
-          delay={0.16}
-        />
-      </div>
+  function analyseLink(event) {
+    event.preventDefault();
+    setError("");
+    setResult(null);
 
-      <Panel>
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">
-              THREAT INTELLIGENCE
-            </p>
+    if (!validUrl) {
+      setError("Enter a complete http:// or https:// link.");
+      return;
+    }
 
-            <h3 className="mt-2 text-xl font-semibold text-mist-100">
-              Organisation threat monitor
-            </h3>
+    let parsed;
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      setError("That link could not be interpreted as a valid URL.");
+      return;
+    }
 
-            <p className="mt-2 max-w-2xl text-xs leading-6 text-mist-500">
-              A central place for relevant threat findings, alerts and
-              organisation-level incident information.
-            </p>
-          </div>
+    // This is a browser-local URL heuristic. It does not visit the submitted site
+    // or query threat-intelligence databases.
+    const host = parsed.hostname.toLowerCase();
+    const fullUrl = parsed.href;
+    const findings = [];
+    let score = 0;
 
-          <StatusPill color="yellow">INTEGRATION PENDING</StatusPill>
+    const addFinding = (points, title, description, severity = "warning") => {
+      score += points;
+      findings.push({ points, title, description, severity });
+    };
+
+    if (parsed.username || parsed.password || fullUrl.includes("@")) {
+      addFinding(
+        35,
+        "Unexpected @ symbol or embedded credentials",
+        "The URL contains user-info syntax. This can make the true destination harder to recognise."
+      );
+    }
+
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith("[")) {
+      addFinding(
+        25,
+        "IP-address destination",
+        "The link points directly to an IP address rather than a conventional domain name."
+      );
+    }
+
+    if (host.includes("xn--")) {
+      addFinding(
+        25,
+        "Internationalised domain encoding",
+        "The hostname contains punycode. Inspect the displayed domain carefully for lookalike characters."
+      );
+    }
+
+    const labels = host.split(".");
+    if (labels.length >= 5) {
+      addFinding(
+        12,
+        "Unusually deep subdomain structure",
+        `This hostname contains ${labels.length} labels. Long chains can make the actual registered domain less obvious.`
+      );
+    }
+
+    const hyphens = (host.match(/-/g) || []).length;
+    if (hyphens >= 3) {
+      addFinding(
+        10,
+        "Multiple hyphens in hostname",
+        "The hostname uses several hyphens. This is not proof of phishing, but it is worth checking the domain carefully."
+      );
+    }
+
+    if (fullUrl.length > 180) {
+      addFinding(
+        10,
+        "Unusually long URL",
+        "The link is very long, which can make its destination and parameters harder to inspect."
+      );
+    } else if (fullUrl.length > 100) {
+      addFinding(
+        5,
+        "Long URL",
+        "The link contains a long address or many parameters. Check that every part is expected."
+      );
+    }
+
+    const lureTerms = [
+      "login", "log-in", "signin", "sign-in", "verify", "verification",
+      "secure", "account", "password", "wallet", "payment", "billing",
+      "confirm", "update", "authenticate", "recover"
+    ];
+    const matchedTerms = lureTerms.filter((term) =>
+      `${host}${parsed.pathname}${parsed.search}`.toLowerCase().includes(term)
+    );
+    if (matchedTerms.length) {
+      addFinding(
+        Math.min(12, matchedTerms.length * 4),
+        "Account or payment-related wording",
+        `The URL includes wording often used in account or payment prompts: ${matchedTerms.slice(0, 4).join(", ")}. Legitimate services may use these terms too.`
+      );
+    }
+
+    const brandDomains = [
+      ["paypal", "paypal.com"],
+      ["google", "google.com"],
+      ["microsoft", "microsoft.com"],
+      ["apple", "apple.com"],
+      ["amazon", "amazon.com"],
+      ["facebook", "facebook.com"],
+      ["instagram", "instagram.com"],
+      ["netflix", "netflix.com"],
+    ];
+    for (const [brand, officialDomain] of brandDomains) {
+      if (host.includes(brand) && host !== officialDomain && !host.endsWith(`.${officialDomain}`)) {
+        addFinding(
+          25,
+          `Possible ${brand} impersonation`,
+          `The hostname contains "${brand}" but does not end with the recognised ${officialDomain} domain. Verify the registered domain independently.`
+        );
+        break;
+      }
+    }
+
+    const shorteners = ["bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "rebrand.ly"];
+    if (shorteners.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+      addFinding(
+        8,
+        "Shortened destination",
+        "This is a URL-shortening service, so the final destination is not visible from the link alone."
+      );
+    }
+
+    if (parsed.protocol === "http:") {
+      addFinding(
+        8,
+        "No HTTPS transport",
+        "The link uses HTTP rather than HTTPS. This does not establish phishing, but the connection is not protected by TLS."
+      );
+    }
+
+    score = Math.min(100, score);
+    const riskLevel = score >= 60 ? "high" : score >= 30 ? "medium" : "low";
+    const verdict = score >= 60
+      ? "High suspicion"
+      : score >= 30
+        ? "Needs careful review"
+        : "Few URL-level warning signs";
+
+    if (!findings.length) {
+      findings.push({
+        points: 0,
+        title: "No obvious URL-pattern warnings",
+        description: "This URL did not trigger the limited checks currently available in the browser. That does not mean the destination is legitimate or safe.",
+        severity: "info",
+      });
+    }
+
+    setResult({
+      score,
+      riskLevel,
+      verdict,
+      findings,
+      checkedUrl: parsed.href,
+    });
+  }
+
+  return <div className="space-y-5">
+    <div className="rounded-2xl border border-signal-400/20 bg-gradient-to-br from-sky-400/[0.08] via-ink-900/90 to-ink-900/80 p-5 sm:p-7">
+      <p className="text-[10px] font-semibold tracking-[0.25em] text-signal-400">DEDICATED URL PHISHING CHECK</p>
+      <h3 className="mt-3 text-2xl font-semibold text-mist-100">Spot suspicious links before opening them.</h3>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-mist-400">Inspect URL structure for common deception signals, including misleading hostnames, unusual domain patterns and account-bait wording.</p>
+      <form onSubmit={analyseLink} className="mt-7">
+        <label className="mb-2 block text-xs font-medium text-mist-300">Suspicious or unfamiliar link</label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            type="url"
+            value={url}
+            onChange={(event) => { setUrl(event.target.value); setError(""); setResult(null); }}
+            maxLength={2048}
+            placeholder="https://example.com/login"
+            className="min-w-0 flex-1 rounded-xl border border-ink-600 bg-ink-950/80 px-4 py-3 text-sm text-mist-100 outline-none placeholder:text-mist-600 focus:border-signal-400/60"
+          />
+          <button type="submit" disabled={!validUrl} className="rounded-xl bg-signal-400 px-6 py-3 text-xs font-semibold text-ink-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
+            Inspect link →
+          </button>
         </div>
-      </Panel>
-
-      <EmptyFeature
-        icon="⌁"
-        title="Threat monitoring is being prepared"
-        text="The website analysis engine can use threat-intelligence integrations, but a continuous organisation-wide monitoring feed, alert rules and incident database have not been connected yet."
-      />
+      </form>
+      {error && <p role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs text-danger">{error}</p>}
     </div>
-  );
+
+    {result && <div className="rounded-2xl border border-ink-700 bg-ink-900/80 p-5">
+      <p className="text-[10px] font-semibold tracking-[0.2em] text-signal-400">URL PATTERN ASSESSMENT</p>
+      <p className="mt-2 break-all text-xs text-mist-500">{result.checkedUrl}</p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-[140px_1fr] sm:items-center">
+        <div className="flex h-32 w-32 flex-col items-center justify-center rounded-full border-4 border-signal-400/30 bg-ink-950">
+          <span className="text-3xl font-semibold text-mist-100">{result.score}</span>
+          <span className="mt-1 text-[9px] tracking-widest text-mist-500">/ 100</span>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold tracking-[0.2em] text-mist-500">ASSESSMENT</p>
+          <h4 className="mt-2 text-xl font-semibold text-mist-100">{result.verdict}</h4>
+          <p className="mt-2 text-xs leading-5 text-mist-400">
+            {result.riskLevel === "high"
+              ? "Several URL-level warning signs were detected. Avoid entering credentials or payment information unless you independently verify the destination."
+              : result.riskLevel === "medium"
+                ? "Some URL-level warning signs were detected. Verify the domain through a trusted source before interacting with it."
+                : "Few URL-level warning signs were detected. This limited check cannot establish that the website is safe."}
+          </p>
+        </div>
+      </div>
+      <div className="mt-5 rounded-xl border border-ink-700 bg-ink-950/70 p-4">
+        <p className="mb-3 text-[10px] font-semibold tracking-wider text-mist-500">PHISHING INDICATORS</p>
+        <div className="space-y-3">
+          {result.findings.map((finding, index) => (
+            <div key={`${finding.title}-${index}`} className="rounded-xl border border-ink-700 bg-ink-900/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-mist-100">{finding.title}</p>
+                <span className="rounded-full border border-ink-600 px-2 py-1 text-[9px] text-mist-400">
+                  {finding.severity === "info" ? "INFO" : `+${finding.points} SIGNALS`}
+                </span>
+              </div>
+              <p className="mt-2 text-xs leading-5 text-mist-400">{finding.description}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="mt-4 text-[10px] leading-5 text-mist-500">This is a heuristic URL-pattern assessment, not a live reputation lookup. It does not visit the URL, inspect page content or confirm whether a link is malicious.</p>
+      <button type="button" onClick={() => { setUrl(""); setResult(null); setError(""); }} className="mt-4 rounded-xl border border-ink-600 px-4 py-2.5 text-xs text-mist-400 transition hover:border-signal-400/40 hover:text-signal-400">Clear result</button>
+    </div>}
+
+    <div className="rounded-xl border border-ink-700 bg-ink-950/50 p-4 text-[11px] leading-5 text-mist-500">
+      <p className="font-medium text-mist-300">Privacy & detection limits</p>
+      <p className="mt-2">This check runs locally in your browser. The submitted URL is not sent to the SENTRIX backend by this feature. For confirmed threat-intelligence results, a separate server-side phishing endpoint with URLhaus or VirusTotal integration is still required.</p>
+    </div>
+  </div>;
+}
+
+function ThreatMonitor({ scans, historyEnabled }) {
+  const records = historyEnabled ? scans : [];
+  const high = records.filter(s => ["high", "critical"].includes((s.risk_level || "").toLowerCase()));
+  const medium = records.filter(s => (s.risk_level || "").toLowerCase() === "medium");
+  const recent = [...records].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,8);
+  return <div className="space-y-5">
+    <div className="grid gap-4 md:grid-cols-3">
+      <StatCard label="Available scan records" value={historyEnabled ? records.length : "—"} detail={historyEnabled ? "Signed-in account history" : "History is disabled"} icon="◷" />
+      <StatCard label="High / critical results" value={historyEnabled ? high.length : "—"} detail="From available scan records" icon="△" delay={0.08} />
+      <StatCard label="Medium-risk results" value={historyEnabled ? medium.length : "—"} detail="From available scan records" icon="◎" delay={0.16} />
+    </div>
+    <Panel><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">WORKSPACE THREAT VIEW</p><h3 className="mt-2 text-xl font-semibold text-mist-100">Security signals from connected scans</h3><p className="mt-2 max-w-2xl text-xs leading-6 text-mist-500">The current dashboard can access the signed-in user's saved scan history. It is not a continuous company-wide monitor and does not include every employee's activity.</p></div><StatusPill color="yellow">SCAN HISTORY ONLY</StatusPill></div></Panel>
+    {!historyEnabled ? <EmptyFeature icon="◷" title="Security History is off" text="Enable Security History for the signed-in account to view available scan signals here." /> : recent.length ? <Panel><h3 className="font-semibold text-mist-100">Recent scan signals</h3><div className="mt-4 space-y-3">{recent.map((s,i)=>{const risk=(s.risk_level||"unknown").toLowerCase();const color=RISK_COLORS[risk]||RISK_COLORS.unknown;return <div key={s.id||i} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-700 bg-ink-950/60 p-3"><div className="min-w-0"><p className="truncate text-sm text-mist-200">{s.url||s.normalized_url||"Website scan"}</p><p className="mt-1 text-[10px] text-mist-500">{s.created_at?new Date(s.created_at).toLocaleString():"Date unavailable"}</p></div><span className="rounded-full px-3 py-1 text-[10px] capitalize" style={{color,backgroundColor:`${color}18`}}>{risk}</span></div>})}</div></Panel> : <EmptyFeature icon="⌁" title="No scan signals yet" text="Saved website scan results will appear here when available." />}
+    <Panel><h3 className="font-semibold text-mist-100">What is not included yet</h3><ul className="mt-3 space-y-2 text-xs leading-5 text-mist-500"><li>• Continuous endpoint or network monitoring.</li><li>• Central incident intake and alert rules.</li><li>• A workspace-wide feed covering all employees.</li></ul><p className="mt-3 text-[10px] text-mist-600">Those capabilities require additional telemetry and backend services.</p></Panel>
+  </div>;
 }
 
 /* -------------------------------------------------------
@@ -1504,56 +1715,18 @@ function ThreatMonitor() {
 ------------------------------------------------------- */
 
 function ActivityLogs({ scans, historyEnabled }) {
-  return (
-    <div className="space-y-5">
-      <Panel>
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">
-              WORKSPACE RECORDS
-            </p>
-
-            <h3 className="mt-2 text-xl font-semibold text-mist-100">
-              Activity logs
-            </h3>
-
-            <p className="mt-2 text-xs leading-5 text-mist-500">
-              Review available scan activity and understand which audit
-              features are still pending.
-            </p>
-          </div>
-
-          <StatusPill color="yellow">PARTIAL DATA</StatusPill>
-        </div>
-      </Panel>
-
-      {!historyEnabled ? (
-        <EmptyFeature
-          icon="◷"
-          title="Scan history is switched off"
-          text="Enable scan history in your account settings to view your saved website scans here."
-        />
-      ) : (
-        <RecentScans scans={scans} onViewAll={() => {}} />
-      )}
-
-      <Panel>
-        <h3 className="font-semibold text-mist-100">
-          Organisation audit trail
-        </h3>
-
-        <p className="mt-2 text-xs leading-6 text-mist-500">
-          A complete organisation audit trail requires workspace-level event
-          records. The current scan history is tied to the signed-in user,
-          rather than being a complete record of every employee's activity.
-        </p>
-
-        <div className="mt-4">
-          <StatusPill color="yellow">AUDIT LOG BACKEND PENDING</StatusPill>
-        </div>
-      </Panel>
-    </div>
-  );
+  const [query, setQuery] = useState("");
+  const rows = useMemo(() => (historyEnabled ? scans : []).filter(s => `${s.url||""} ${s.normalized_url||""} ${s.risk_level||""}`.toLowerCase().includes(query.toLowerCase())), [scans,historyEnabled,query]);
+  function exportCsv() {
+    const header = ["URL","Risk level","Score","Created at"];
+    const csv = [header,...rows.map(s=>[s.url||s.normalized_url||"",s.risk_level||"unknown",s.score??"",s.created_at||""])].map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv],{type:"text/csv;charset=utf-8;"}); const link=document.createElement("a"); const href=URL.createObjectURL(blob); link.href=href; link.download="sentrix-available-scan-history.csv"; link.click(); URL.revokeObjectURL(href);
+  }
+  return <div className="space-y-5">
+    <Panel><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">AVAILABLE RECORDS</p><h3 className="mt-2 text-xl font-semibold text-mist-100">Activity logs</h3><p className="mt-2 text-xs leading-5 text-mist-500">This view contains only the signed-in user's saved website scans, not a complete employee or workspace audit trail.</p></div><StatusPill color="yellow">USER SCAN HISTORY</StatusPill></div></Panel>
+    {!historyEnabled ? <EmptyFeature icon="◷" title="Scan history is switched off" text="Enable Security History in your account settings to view saved scans." /> : <Panel><div className="flex flex-col gap-3 sm:flex-row"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Filter by URL or risk level…" className="min-w-0 flex-1 rounded-xl border border-ink-600 bg-ink-950 px-4 py-3 text-xs text-mist-100 outline-none focus:border-signal-400/50"/><button onClick={exportCsv} disabled={!rows.length} className="rounded-xl border border-signal-400/30 px-4 py-3 text-xs text-signal-300 hover:bg-signal-400/10 disabled:opacity-40">Export visible rows ↓</button></div><p className="mt-3 text-[10px] text-mist-500">{rows.length} matching record(s) · CSV is generated in this browser.</p>{rows.length ? <div className="mt-4 space-y-2">{rows.map((s,i)=>{const risk=(s.risk_level||"unknown").toLowerCase();const color=RISK_COLORS[risk]||RISK_COLORS.unknown;return <div key={s.id||i} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-700 bg-ink-950/60 p-3"><div className="min-w-0"><p className="truncate text-sm text-mist-200">{s.url||s.normalized_url||"Website scan"}</p><p className="mt-1 text-[10px] text-mist-500">{s.created_at?new Date(s.created_at).toLocaleString():"Date unavailable"} · Score: {s.score??"—"}</p></div><span className="rounded-full px-3 py-1 text-[10px] capitalize" style={{color,backgroundColor:`${color}18`}}>{risk}</span></div>})}</div> : <p className="mt-6 text-center text-xs text-mist-500">No records match this filter.</p>}</Panel>}
+    <Panel><h3 className="font-semibold text-mist-100">Workspace audit trail</h3><p className="mt-2 text-xs leading-6 text-mist-500">A true company-wide audit log needs workspace-scoped backend events, actor identities and role-based access. This frontend does not fabricate those events.</p><div className="mt-4"><StatusPill color="yellow">BACKEND AUDIT EVENTS NOT CONNECTED</StatusPill></div></Panel>
+  </div>;
 }
 
 /* -------------------------------------------------------
@@ -1604,6 +1777,16 @@ function SecurityCentre({ scans, historyEnabled }) {
 /* -------------------------------------------------------
    SETTINGS
 ------------------------------------------------------- */
+
+function BusinessLocalPreferences() {
+  const [securityAlerts,setSecurityAlerts]=useState(true);
+  const [weeklyDigest,setWeeklyDigest]=useState(false);
+  const [memberNotices,setMemberNotices]=useState(true);
+  useEffect(()=>{try{const v=JSON.parse(localStorage.getItem("sentrix_business_preferences")||"{}");if(typeof v.securityAlerts==="boolean")setSecurityAlerts(v.securityAlerts);if(typeof v.weeklyDigest==="boolean")setWeeklyDigest(v.weeklyDigest);if(typeof v.memberNotices==="boolean")setMemberNotices(v.memberNotices);}catch{}},[]);
+  function update(key,value){const next={securityAlerts,weeklyDigest,memberNotices,[key]:value};try{localStorage.setItem("sentrix_business_preferences",JSON.stringify(next));}catch{}if(key==="securityAlerts")setSecurityAlerts(value);if(key==="weeklyDigest")setWeeklyDigest(value);if(key==="memberNotices")setMemberNotices(value);}
+  const options=[["securityAlerts","Security alert preference",securityAlerts,"Local preference only; alert delivery is not connected."],["weeklyDigest","Weekly workspace summary",weeklyDigest,"Email scheduling is not connected."],["memberNotices","Team activity reminders",memberNotices,"Does not create or retrieve employee activity logs."]];
+  return <Panel><p className="text-[10px] font-semibold tracking-[0.23em] text-signal-400">WORKSPACE PREFERENCES</p><h3 className="mt-2 text-xl font-semibold text-mist-100">Notifications & preferences</h3><p className="mt-2 text-xs leading-5 text-mist-500">These settings are stored in this browser only. They do not change server-side workspace policy or send notifications yet.</p><div className="mt-4 space-y-3">{options.map(([key,label,value,desc])=><label key={key} className="flex items-center justify-between gap-4 rounded-xl border border-ink-700 bg-ink-950/60 p-4"><span><span className="block text-sm text-mist-200">{label}</span><span className="mt-1 block text-[10px] leading-5 text-mist-500">{desc}</span></span><input type="checkbox" checked={value} onChange={e=>update(key,e.target.checked)} className="h-4 w-4 accent-cyan-400"/></label>)}</div></Panel>;
+}
 
 function WorkspaceSettings({ workspace, role, user }) {
   const displayName =
@@ -1723,6 +1906,8 @@ function WorkspaceSettings({ workspace, role, user }) {
           </span>
         </div>
       </Panel>
+
+      <BusinessLocalPreferences />
     </div>
   );
 }
@@ -1901,6 +2086,11 @@ function FeaturePanel({
       description:
         "Review website security signals and available threat-intelligence findings.",
     },
+    phishing: {
+      eyebrow: "LINK PROTECTION",
+      title: <>Anti-<Highlight>Phishing.</Highlight></>,
+      description: "Check unfamiliar website links using the existing SENTRIX analysis engine.",
+    },
     threats: {
       eyebrow: "THREAT INTELLIGENCE",
       title: <>Threat <Highlight>Monitor.</Highlight></>,
@@ -1971,7 +2161,9 @@ function FeaturePanel({
         <div className="mt-12">
           {selected === "website" && <WebsiteAnalyzer />}
 
-          {selected === "threats" && <ThreatMonitor />}
+          {selected === "phishing" && <LinkPhishingChecker />}
+
+          {selected === "threats" && <ThreatMonitor scans={scans} historyEnabled={historyEnabled} />}
 
           {selected === "team" && (
             <TeamManagement workspace={workspace} role={role} />
@@ -2866,3 +3058,15 @@ export default function BusinessDashboard() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,3 +1,4 @@
+
 """Loads backend settings and API credentials."""
 import os
 from pathlib import Path
@@ -6,19 +7,18 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-
 # Threat intelligence providers
 VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY", "").strip()
 URLHAUS_AUTH_KEY = os.getenv("URLHAUS_AUTH_KEY", "").strip()
+GOOGLE_SAFE_BROWSING_API_KEY = os.getenv(
+    "GOOGLE_SAFE_BROWSING_API_KEY", ""
+).strip()
 
-# Have I Been Pwned (email breach lookups).
-# HIBP's documented test key is 32 zeros. It only works for HIBP's own test
-# addresses, so Sentrix treats it as "demo mode".
+# Have I Been Pwned
 HIBP_API_KEY = os.getenv("HIBP_API_KEY", "").strip()
 HIBP_TEST_KEY = "0" * 32
 
-
-# Supabase backend credentials
+# Supabase
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv(
     "SUPABASE_SERVICE_ROLE_KEY", ""
@@ -37,12 +37,15 @@ def urlhaus_configured() -> bool:
     return _is_set(URLHAUS_AUTH_KEY)
 
 
+def safe_browsing_configured() -> bool:
+    return _is_set(GOOGLE_SAFE_BROWSING_API_KEY)
+
+
 def hibp_configured() -> bool:
     return _is_set(HIBP_API_KEY)
 
 
 def hibp_demo_mode() -> bool:
-    """True when the free test key is in use (only test addresses can be checked)."""
     return HIBP_API_KEY == HIBP_TEST_KEY
 
 

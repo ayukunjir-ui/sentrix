@@ -8,6 +8,7 @@ import RiskMeter from "../components/RiskMeter";
 const NAV = [
   { id: "overview", label: "Overview", icon: "◈" },
   { id: "website", label: "Website Analyzer", icon: "◎" },
+  { id: "phishing", label: "Anti-Phishing", icon: "⌁" },
   { id: "email", label: "Email Analyzer", icon: "✉" },
   { id: "threats", label: "Threat Monitor", icon: "⌁" },
   { id: "activity", label: "Recent Activity", icon: "◷" },
@@ -1344,6 +1345,204 @@ function PersonalWebsiteAnalyzer({ onScanSaved }) {
   );
 }
 
+function LinkPhishingChecker() {
+  const [url, setUrl] = useState("");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const checkUrl = async (e) => {
+    e.preventDefault();
+
+    setResult(null);
+    setError("");
+
+    const trimmedUrl = url.trim();
+
+    if (!trimmedUrl) {
+      setError("Please enter a website URL.");
+      return;
+    }
+
+    let normalizedUrl = trimmedUrl;
+
+    if (!/^https?:\/\//i.test(normalizedUrl)) {
+      normalizedUrl = `https://${normalizedUrl}`;
+    }
+
+    try {
+      const parsed = new URL(normalizedUrl);
+
+      if (!parsed.hostname.includes(".")) {
+        throw new Error("Please enter a valid website URL.");
+      }
+    } catch {
+      setError("Please enter a valid website URL.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const response = await fetch("/api/analyze/phishing", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ url: normalizedUrl }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || data.message || "Unable to check this URL."
+        );
+      }
+
+      setResult(data);
+    } catch (err) {
+      setError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-semibold tracking-[0.2em] text-cyan-400">
+          LINK PROTECTION
+        </p>
+        <h2 className="mt-2 text-2xl font-semibold text-white">
+          Anti-Phishing Checker
+        </h2>
+        <p className="mt-2 text-sm text-slate-400">
+          Check unfamiliar links against sentrix authorised external service providers for known
+          phishing, malware and other online threats.
+        </p>
+      </div>
+
+      <form onSubmit={checkUrl} className="space-y-4">
+        <input
+          type="text"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://example.com"
+          className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-3 text-white outline-none focus:border-cyan-400"
+        />
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded-xl bg-cyan-500 px-6 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {loading ? "Checking link..." : "Check link"}
+        </button>
+      </form>
+
+      {error && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+
+      {result && (
+        <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-900/70 p-5">
+          <div>
+            <p className="text-xs text-slate-400">SCAN RESULT</p>
+            <h3
+              className={`mt-2 text-xl font-semibold ${
+                result.is_unsafe ? "text-red-400" : "text-emerald-400"
+              }`}
+            >
+              {result.verdict ||
+                (result.is_unsafe
+                  ? "Known threat detected"
+                  : "No known threats found")}
+            </h3>
+          </div>
+
+          <p className="break-all text-sm text-slate-300">
+            {result.checked_url || url}
+          </p>
+
+          {Array.isArray(result.findings) &&
+            result.findings.length > 0 && (
+              <div>
+                <p className="mb-2 text-sm font-medium text-white">
+                  Findings
+                </p>
+                <ul className="list-inside list-disc space-y-1 text-sm text-slate-300">
+                  {result.findings.map((finding, index) => (
+                    <li key={index}>{finding}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+          <p className="text-xs text-slate-400">
+            Source: {result.source || "Google Safe Browsing"}
+          </p>
+
+          {result.source_url && (
+            <a
+              href={result.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-cyan-400 hover:underline"
+            >
+              View source information
+            </a>
+          )}
+
+          {result.disclaimer && (
+            <p className="border-t border-white/10 pt-3 text-xs text-slate-400">
+              {result.disclaimer}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        <p className="text-xs leading-5 text-slate-400">
+          External analysis notice: The submitted URL is sent to the
+          SENTRIX backend for checking through external service providers.
+          No known threats does not guarantee that a website is safe.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+
+
+function PersonalLocalPreferences() {
+  const [alerts, setAlerts] = useState(true);
+  const [weekly, setWeekly] = useState(false);
+  const [accent, setAccent] = useState("cyan");
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("sentrix_personal_preferences") || "{}");
+      if (typeof saved.alerts === "boolean") setAlerts(saved.alerts);
+      if (typeof saved.weekly === "boolean") setWeekly(saved.weekly);
+      if (["cyan","blue","violet"].includes(saved.accent)) setAccent(saved.accent);
+    } catch {}
+  }, []);
+  function save(next) { const value={alerts,weekly,accent,...next}; try {localStorage.setItem("sentrix_personal_preferences",JSON.stringify(value));} catch {} }
+  return <div className="space-y-4">
+    <div className="rounded-2xl border border-ink-700 bg-ink-950/50 p-5">
+      <p className="text-[10px] font-semibold tracking-[0.2em] text-signal-400">PREFERENCES · THIS BROWSER</p>
+      <h3 className="mt-2 text-lg font-semibold text-mist-100">Notifications</h3>
+      <p className="mt-1 text-xs leading-5 text-mist-500">These switches save your interface preferences locally. They do not send push notifications or emails yet.</p>
+      <label className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-ink-700 bg-ink-900/60 p-4"><span><span className="block text-sm text-mist-200">In-app security reminders</span><span className="mt-1 block text-[10px] text-mist-500">Show reminder preferences in this browser</span></span><input type="checkbox" checked={alerts} onChange={e=>{setAlerts(e.target.checked);save({alerts:e.target.checked});}} className="h-4 w-4 accent-cyan-400" /></label>
+      <label className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-ink-700 bg-ink-900/60 p-4"><span><span className="block text-sm text-mist-200">Weekly security summary</span><span className="mt-1 block text-[10px] text-mist-500">Preference only; email delivery is not connected</span></span><input type="checkbox" checked={weekly} onChange={e=>{setWeekly(e.target.checked);save({weekly:e.target.checked});}} className="h-4 w-4 accent-cyan-400" /></label>
+    </div>
+    <div className="rounded-2xl border border-ink-700 bg-ink-950/50 p-5"><h3 className="font-semibold text-mist-100">Accent preference</h3><p className="mt-1 text-xs text-mist-500">Saved locally for future theme wiring; current dashboard styling remains dark navy.</p><div className="mt-4 flex flex-wrap gap-2">{[{id:"cyan",label:"Cyan"},{id:"blue",label:"Blue"},{id:"violet",label:"Violet"}].map(o=><button key={o.id} onClick={()=>{setAccent(o.id);save({accent:o.id});}} className={`rounded-xl border px-4 py-2 text-xs ${accent===o.id?"border-signal-400/50 bg-signal-400/10 text-signal-300":"border-ink-600 text-mist-400 hover:border-signal-400/30"}`}>{o.label}{accent===o.id?" ✓":""}</button>)}</div></div>
+  </div>;
+}
+
 function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle, historyBusy, onScanSaved }) {
   const content = {
     website: {
@@ -1351,6 +1550,11 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle
       title: <>Website <Highlight>Analyzer.</Highlight></>,
       description:
         "Check a website before you trust it. Review security signals and threat-intelligence findings.",
+    },
+    phishing: {
+      eyebrow: "LINK PROTECTION",
+      title: <>Anti-<Highlight>Phishing.</Highlight></>,
+      description: "Check unfamiliar links with the existing SENTRIX website analysis engine.",
     },
     email: {
       eyebrow: "EMAIL PROTECTION",
@@ -1435,6 +1639,10 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle
             </div>
           ) : selected === "website" ? (
             <PersonalWebsiteAnalyzer onScanSaved={onScanSaved} />
+          ) : selected === "phishing" ? (
+            <LinkPhishingChecker />
+          ) : selected === "threats" ? (
+            <PersonalThreatMonitor scans={scans} historyEnabled={historyEnabled} />
           ) : selected === "email" ? (
             <EmailBreachChecker />
           ) : selected === "settings" ? (
@@ -1465,10 +1673,7 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle
                   Turning history off stops future saves. Existing saved records remain in your account unless you separately delete them.
                 </p>
               </div>
-              <div className="rounded-2xl border border-ink-700 bg-ink-950/50 p-5">
-                <h3 className="font-semibold text-mist-100">Appearance</h3>
-                <p className="mt-2 text-sm text-mist-500">SENTRIX currently uses its default dark cyan theme.</p>
-              </div>
+              <PersonalLocalPreferences />
             </div>
           ) : (
             <EmptyFeature
@@ -1678,28 +1883,61 @@ export default function PersonalDashboard() {
       setDataError("");
 
       try {
+         if (isGuest) {
+          setUser(null);
+          setHistoryEnabled(false);
+          setScans([]);
+          setHistoryConsentOpen(false);
+          return;
+        }
+
         const {
           data: { user: currentUser },
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
         if (!active) return;
 
-        setUser(currentUser || null);
-
-        if (!currentUser || isGuest) {
-          setLoading(false);
+        if (authError?.name === "AuthSessionMissingError") {
+          setUser(null);
+          setHistoryEnabled(false);
+          setScans([]);
+          setHistoryConsentOpen(false);
           return;
         }
 
+        if (authError) throw authError;
+
+        setUser(currentUser || null);
+
+        if (!currentUser) {
+          setHistoryEnabled(false);
+          setScans([]);
+          setHistoryConsentOpen(false);
+          return;
+        }
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
           .select("history_enabled,history_consent_decided_at")
           .eq("id", currentUser.id)
           .maybeSingle();
 
-        if (profileError) throw profileError;
+if (profileError) {
+  console.error(
+    "PROFILES QUERY FAILED:",
+    JSON.stringify(
+      {
+        message: profileError.message,
+        code: profileError.code,
+        details: profileError.details,
+        hint: profileError.hint,
+      },
+      null,
+      2
+    )
+  );
+  throw profileError;
+}
 
         const enabled = profile?.history_enabled === true;
         if (!active) return;
@@ -1764,7 +2002,15 @@ export default function PersonalDashboard() {
           .eq("user_id", user.id)
           .order("created_at", { ascending: false })
           .limit(200);
-        if (historyError) throw historyError;
+        if (historyError) {
+  console.error("SCAN HISTORY QUERY FAILED:", {
+    message: historyError.message,
+    code: historyError.code,
+    details: historyError.details,
+    hint: historyError.hint,
+  });
+  throw historyError;
+}
         setScans(history || []);
         setHistoryNotice("Security History is enabled. New successful website scans will be saved.");
       } else {
@@ -1788,7 +2034,20 @@ export default function PersonalDashboard() {
       const score = Number.isFinite(rawScore)
         ? Math.max(0, Math.min(100, Math.round(rawScore)))
         : null;
-      const riskLevel = String(result?.risk_level || "unknown").toLowerCase();
+      const rawRiskLevel = String(
+  result?.risk_level || "unknown"
+).toLowerCase().trim();
+
+const riskLevelMap = {
+  low: "low",
+  medium: "medium",
+  moderate: "medium",
+  high: "high",
+  critical: "critical",
+  unknown: "unknown",
+};
+
+const riskLevel = riskLevelMap[rawRiskLevel] || "unknown";
 
       const { error: saveError } = await supabase.rpc("save_scan_history", {
         p_url: scanUrl.slice(0, 2048),
@@ -2432,3 +2691,28 @@ export default function PersonalDashboard() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
