@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -13,7 +14,21 @@ from .engine.assessment import assess_website
 from .integrations import hibp, safe_browsing
 from .security import UnsafeTarget
 
+
 app = FastAPI(title="Sentrix")
+
+# CORS configuration: allow the deployed frontend and local development.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://sentrix-frontend-k8pv.onrender.com",
+        "http://localhost:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 RATE_LIMIT, WINDOW_SECONDS = 10, 60
@@ -27,6 +42,7 @@ def check_rate_limit(request: Request) -> None:
     who = forwarded.split(",")[0].strip() or (
         request.client.host if request.client else "unknown"
     )
+
     now = time.monotonic()
     q = _hits[who]
 
@@ -53,6 +69,7 @@ class EmailRequest(BaseModel):
 @app.post("/api/analyze/website")
 async def website_endpoint(body: UrlRequest, request: Request):
     check_rate_limit(request)
+
     try:
         return await assess_website(body.url)
     except UnsafeTarget as e:
@@ -76,6 +93,7 @@ async def email_breach_endpoint(body: EmailRequest, request: Request):
     check_rate_limit(request)
 
     email = body.email.strip()
+
     if not EMAIL_PATTERN.match(email):
         raise HTTPException(
             status_code=400,
@@ -87,8 +105,10 @@ async def email_breach_endpoint(body: EmailRequest, request: Request):
 
     if status == "demo_blocked":
         raise HTTPException(status_code=400, detail=result["reason"])
+
     if status == "rate_limited":
         raise HTTPException(status_code=429, detail=result["reason"])
+
     if status == "unavailable":
         raise HTTPException(status_code=503, detail=result["reason"])
 
