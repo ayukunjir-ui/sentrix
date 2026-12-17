@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -975,7 +976,7 @@ function EmailBreachChecker() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/analyze/email-breach", {
+      const response = await fetch(`${API_BASE_URL}/api/analyze/email-breach`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
@@ -1257,7 +1258,7 @@ function PersonalWebsiteAnalyzer({ onScanSaved }) {
 
     setLoading(true);
     try {
-      const response = await fetch("/api/analyze/website", {
+      const response = await fetch(`${API_BASE_URL}/api/analyze/website`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url.trim() }),
@@ -1384,7 +1385,7 @@ function LinkPhishingChecker() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/analyze/phishing", {
+      const response = await fetch(`${API_BASE_URL}/api/analyze/phishing`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2691,28 +2692,3 @@ const riskLevel = riskLevelMap[rawRiskLevel] || "unknown";
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

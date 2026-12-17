@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -868,7 +869,7 @@ function WebsiteAnalyzer() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/analyze/website", {
+      const response = await fetch(`${API_BASE_URL}/api/analyze/website`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url.trim() }),
@@ -3058,6 +3059,7 @@ export default function BusinessDashboard() {
     </div>
   );
 }
+
 
 
 
