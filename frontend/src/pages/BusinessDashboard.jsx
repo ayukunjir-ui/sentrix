@@ -5,6 +5,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import Logo from "../components/logo";
 import RiskMeter from "../components/RiskMeter";
+import LearningCentre from "../components/LearningCentre";
+import SentrixAI from "../components/SentrixAI";
+import SentrixGlobal from "../components/SentrixGlobal";
+import SecurityCentreFeature from "../components/SecurityCentre";
+import ThreatMonitorFeature from "../components/ThreatMonitor";
+import ThemeToggle from "../components/ThemeToggle";
 
 /* -------------------------------------------------------
    SENTRIX BUSINESS DASHBOARD
@@ -17,6 +23,9 @@ const NAV = [
   { id: "website", label: "Website Security", icon: "◎" },
   { id: "phishing", label: "Anti-Phishing", icon: "⌁" },
   { id: "threats", label: "Threat Monitor", icon: "⌁" },
+  { id: "global", label: "SENTRIX GLOBAL", icon: "◎" },
+  { id: "ai", label: "SENTRIX AI", icon: "✧" },
+  { id: "learning", label: "Learning Centre", icon: "⌘" },
   { id: "team", label: "Team Management", icon: "♙" },
   { id: "activity", label: "Activity Logs", icon: "◷" },
   { id: "security", label: "Security Centre", icon: "✳" },
@@ -2078,9 +2087,14 @@ function FeaturePanel({
   workspace,
   role,
   user,
+  workspaceId,
   onBack,
+  onNavigate,
 }) {
   const content = {
+    global: { eyebrow: "GLOBAL INTELLIGENCE", title: <>SENTRIX <Highlight>GLOBAL.</Highlight></>, description: "Explore global intelligence and privacy-safe organisation telemetry." },
+    ai: { eyebrow: "CYBERSECURITY ASSISTANT", title: <>SENTRIX <Highlight>AI.</Highlight></>, description: "Ask questions and understand security findings with available workspace context." },
+    learning: { eyebrow: "CYBERSECURITY ACADEMY", title: <>Learning <Highlight>Centre.</Highlight></>, description: "Build team awareness through structured cybersecurity lessons." },
     website: {
       eyebrow: "WEBSITE PROTECTION",
       title: <>Website <Highlight>Security.</Highlight></>,
@@ -2160,11 +2174,14 @@ function FeaturePanel({
         </p>
 
         <div className="mt-12">
+          {selected === "global" && <SentrixGlobal mode="business" />}
+          {selected === "ai" && <SentrixAI mode="business" scans={scans} />}
+          {selected === "learning" && <LearningCentre mode="business" />}
           {selected === "website" && <WebsiteAnalyzer />}
 
           {selected === "phishing" && <LinkPhishingChecker />}
 
-          {selected === "threats" && <ThreatMonitor scans={scans} historyEnabled={historyEnabled} />}
+          {selected === "threats" && <ThreatMonitorFeature mode="business" workspaceId={workspaceId} />}
 
           {selected === "team" && (
             <TeamManagement workspace={workspace} role={role} />
@@ -2178,9 +2195,10 @@ function FeaturePanel({
           )}
 
           {selected === "security" && (
-            <SecurityCentre
-              scans={scans}
-              historyEnabled={historyEnabled}
+            <SecurityCentreFeature
+              mode="business"
+              onOpenAI={() => onNavigate("ai")}
+              onOpenLearning={() => onNavigate("learning")}
             />
           )}
 
@@ -2716,6 +2734,7 @@ export default function BusinessDashboard() {
                 </p>
               </div>
 
+              <ThemeToggle />
               <button
                 onClick={() => setProfileOpen((value) => !value)}
                 className="flex h-10 w-10 items-center justify-center rounded-full border border-signal-400/30 bg-signal-400/10 text-sm text-signal-400 transition hover:border-signal-400/60 hover:bg-signal-400/20"
@@ -3007,6 +3026,8 @@ export default function BusinessDashboard() {
                   workspace={workspace}
                   role={role}
                   user={user}
+                  workspaceId={workspace?.id || null}
+                  onNavigate={goTo}
                 />
               )}
             </AnimatePresence>

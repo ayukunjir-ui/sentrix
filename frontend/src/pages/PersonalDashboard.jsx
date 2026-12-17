@@ -5,6 +5,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import Logo from "../components/logo";
 import RiskMeter from "../components/RiskMeter";
+import LearningCentre from "../components/LearningCentre";
+import SentrixAI from "../components/SentrixAI";
+import SentrixGlobal from "../components/SentrixGlobal";
+import SecurityCentre from "../components/SecurityCentre";
+import ThreatMonitor from "../components/ThreatMonitor";
+import ThemeToggle from "../components/ThemeToggle";
 
 const NAV = [
   { id: "overview", label: "Overview", icon: "◈" },
@@ -12,6 +18,9 @@ const NAV = [
   { id: "phishing", label: "Anti-Phishing", icon: "⌁" },
   { id: "email", label: "Email Analyzer", icon: "✉" },
   { id: "threats", label: "Threat Monitor", icon: "⌁" },
+  { id: "global", label: "SENTRIX GLOBAL", icon: "◎" },
+  { id: "ai", label: "SENTRIX AI", icon: "✧" },
+  { id: "learning", label: "Learning Centre", icon: "⌘" },
   { id: "activity", label: "Recent Activity", icon: "◷" },
   { id: "tips", label: "Security Centre", icon: "✳" },
   { id: "settings", label: "Settings", icon: "⚙" },
@@ -1544,7 +1553,7 @@ function PersonalLocalPreferences() {
   </div>;
 }
 
-function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle, historyBusy, onScanSaved }) {
+function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle, historyBusy, onScanSaved, onNavigate }) {
   const content = {
     website: {
       eyebrow: "PERSONAL SECURITY",
@@ -1569,6 +1578,9 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle
       description:
         "Understand relevant threats and security signals through your personal security workspace.",
     },
+    global: { eyebrow: "GLOBAL INTELLIGENCE", title: <>SENTRIX <Highlight>GLOBAL.</Highlight></>, description: "Explore the global intelligence and telemetry workspace." },
+    ai: { eyebrow: "CYBERSECURITY ASSISTANT", title: <>SENTRIX <Highlight>AI.</Highlight></>, description: "Ask questions, understand security concepts and review available scan context." },
+    learning: { eyebrow: "CYBERSECURITY ACADEMY", title: <>Learning <Highlight>Centre.</Highlight></>, description: "Build practical cybersecurity knowledge through guided lessons." },
     activity: {
       eyebrow: "YOUR RECORDS",
       title: <>Recent <Highlight>Activity.</Highlight></>,
@@ -1632,18 +1644,22 @@ function FeaturePanel({ selected, scans, historyEnabled, onBack, onHistoryToggle
             )
           ) : selected === "tips" ? (
             <div className="space-y-5">
+              <SecurityCentre mode="personal" onOpenAI={() => onNavigate("ai")} onOpenLearning={() => onNavigate("learning")} />
               <DailyTipCard />
-              <PersonalisedTips
-                scans={scans}
-                historyEnabled={historyEnabled}
-              />
+              <PersonalisedTips scans={scans} historyEnabled={historyEnabled} />
             </div>
           ) : selected === "website" ? (
             <PersonalWebsiteAnalyzer onScanSaved={onScanSaved} />
           ) : selected === "phishing" ? (
             <LinkPhishingChecker />
           ) : selected === "threats" ? (
-            <PersonalThreatMonitor scans={scans} historyEnabled={historyEnabled} />
+            <ThreatMonitor mode="personal" />
+          ) : selected === "global" ? (
+            <SentrixGlobal mode="personal" />
+          ) : selected === "ai" ? (
+            <SentrixAI mode="personal" scans={scans} />
+          ) : selected === "learning" ? (
+            <LearningCentre mode="personal" />
           ) : selected === "email" ? (
             <EmailBreachChecker />
           ) : selected === "settings" ? (
@@ -2385,6 +2401,7 @@ const riskLevel = riskLevelMap[rawRiskLevel] || "unknown";
                 </p>
               </div>
 
+              <ThemeToggle />
               <button
                 onClick={() => setProfileOpen((v) => !v)}
                 className="flex h-10 w-10 items-center justify-center rounded-full border border-signal-400/30 bg-signal-400/10 text-sm text-signal-400 transition hover:border-signal-400/60 hover:bg-signal-400/20"
@@ -2631,6 +2648,7 @@ const riskLevel = riskLevelMap[rawRiskLevel] || "unknown";
                   onHistoryToggle={changeHistoryPreference}
                   historyBusy={historyBusy}
                   onScanSaved={saveWebsiteScan}
+                  onNavigate={goTo}
                 />
               )}
             </AnimatePresence>

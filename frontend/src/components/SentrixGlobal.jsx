@@ -1,0 +1,12 @@
+import { useState } from "react";
+const REGIONS = [{n:"North America",x:22,y:34},{n:"South America",x:34,y:67},{n:"Europe",x:51,y:29},{n:"Africa",x:53,y:55},{n:"Asia Pacific",x:75,y:42}];
+export default function SentrixGlobal({mode="personal"}) {
+  const [region,setRegion]=useState("North America");
+  return <div className="sentrix-feature space-y-5">
+    <section className="global-hero"><div><p className="sentrix-kicker">SENTRIX GLOBAL / CYBERSPACE OVERVIEW</p><h2>One connected world.<br/><em>Security without borders.</em></h2><p>A global intelligence workspace for understanding where verified threat reporting, SENTRIX infrastructure and scan telemetry can be visualised.</p></div><div className="global-globe" aria-label="Decorative global network visualisation"><div className="globe-grid"/>{REGIONS.map(r=><button key={r.n} type="button" onClick={()=>setRegion(r.n)} className="globe-node" style={{left:`${r.x}%`,top:`${r.y}%`}} title={`Select ${r.n}`} aria-label={`Select ${r.n}`}/>)}</div></section>
+    <div className="global-feed-state"><span className="feed-indicator"/> GLOBAL THREAT FEED: NOT CONNECTED <small>Live country-level threat reporting is not available in this deployment.</small></div>
+    <div className="global-region-grid">{REGIONS.map(r=><button type="button" onClick={()=>setRegion(r.n)} key={r.n} className={region===r.n?"selected-region":""}><span>◉</span><b>{r.n}</b><small>{region===r.n?"Selected · ":""}Awaiting verified intelligence feed</small></button>)}</div>
+    <section className="global-telemetry"><div><p className="sentrix-kicker">SENTRIX REQUEST TELEMETRY</p><h3>Infrastructure & scan journey</h3><p>Origin location, backend hosting region and scan destination are separate data points. They will only appear when the deployment supplies trusted, privacy-safe metadata.</p></div><div className="telemetry-steps"><span><b>01</b> Request origin <small>Not available</small></span><i>→</i><span><b>02</b> Backend region <small>Not configured</small></span><i>→</i><span><b>03</b> Scan destination <small>Available per scan only</small></span></div></section>
+    <p className="global-note">Map artwork is a visual interface preview, not a live attack heatmap. No attack counts, country rankings, user IP locations or employee locations are fabricated. {mode==="business"?"Business telemetry will be aggregated and access-controlled.":"Personal telemetry remains private to your account."}</p>
+  </div>;
+}

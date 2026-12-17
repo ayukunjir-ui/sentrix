@@ -164,7 +164,7 @@ export default function WorkspaceSelect() {
   };
 
   return (
-    <main className="relative min-h-screen overflow-x-hidden bg-ink-950 text-mist-100 flex items-center justify-center px-6 py-16">
+    <main className="relative min-h-screen overflow-x-hidden bg-ink-950 text-mist-100 flex items-center justify-center px-6 py-16 max-sm:px-4 max-sm:py-8">
 
       {/* ANIMATED BACKGROUND */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -233,7 +233,7 @@ export default function WorkspaceSelect() {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, ease: "easeOut" }}
-        className="relative z-10 w-full max-w-4xl"
+        className="relative z-10 w-full max-w-4xl max-sm:my-auto"
       >
 
         {/* LOGO */}
@@ -242,7 +242,7 @@ export default function WorkspaceSelect() {
         </div>
 
         {/* WELCOME */}
-        <div className="mt-16 text-center">
+        <div className="mt-16 text-center max-sm:mt-9">
 
           <p className="text-xs font-medium uppercase tracking-[0.3em] text-signal-400">
             WELCOME TO SENTRIX
@@ -265,13 +265,13 @@ export default function WorkspaceSelect() {
         {/* WORKSPACE CARDS */}
         <div
           ref={workspaceSectionRef}
-          className="relative mt-14"
+          className="relative mt-14 max-sm:mt-8"
           onMouseLeave={() => {
             if (!isTouchDevice) deactivateWorkspace();
           }}
         >
 
-          <div className="relative flex items-start gap-5">
+          <div className={`relative flex items-start gap-5 max-sm:flex-col max-sm:gap-3`}>
 
             {WORKSPACES.map((workspace, index) => {
               const isActive = activeWorkspace === workspace.id;
@@ -299,9 +299,7 @@ export default function WorkspaceSelect() {
                   animate={{
                     flex: isActive ? 1 : isOther ? 0 : 1,
 
-                    height: isExpanded
-                      ? isActive ? 390 : 112
-                      : 190,
+                    height: isTouchDevice ? (isActive ? "auto" : isExpanded ? 0 : 168) : (isExpanded ? (isActive ? 390 : 112) : 190),
 
                     x: isOther
                       ? index === 0 ? 100 : -100
@@ -336,11 +334,12 @@ export default function WorkspaceSelect() {
 
                   style={{
                     minWidth: 0,
+                    alignSelf: "stretch",
                     zIndex: isActive ? 20 : isOther ? 1 : 5,
                     pointerEvents: isOther ? "none" : "auto",
                   }}
 
-                  className={`relative overflow-hidden rounded-2xl border ${
+                  className={`relative w-full sm:w-auto sm:flex-1 overflow-hidden rounded-2xl border ${
                     isActive
                       ? "border-signal-400/50 bg-white/[0.045] shadow-[0_0_55px_rgba(6,182,212,0.10)]"
                       : "border-white/10 bg-white/[0.025] hover:border-signal-400/40"
@@ -416,7 +415,7 @@ export default function WorkspaceSelect() {
                           duration: 0.35,
                           ease: "easeInOut",
                         }}
-                        className="absolute inset-0 flex flex-col justify-between overflow-hidden rounded-2xl bg-ink-900/70 p-6 backdrop-blur-xl sm:p-8"
+                        className={`${isTouchDevice ? "relative min-h-[430px] overflow-visible" : "absolute inset-0 overflow-hidden"} flex flex-col justify-between rounded-2xl bg-ink-900/70 p-6 backdrop-blur-xl sm:p-8`}
                       >
 
                         {/* BACKGROUND */}
@@ -526,7 +525,7 @@ export default function WorkspaceSelect() {
                                 <button
                                   type="button"
                                   onClick={() => enterWorkspace(workspace.id)}
-                                  className="flex w-fit items-center gap-3 rounded-lg bg-signal-400 px-5 py-3 text-sm font-semibold text-ink-950 transition-all hover:bg-cyan-300 hover:shadow-[0_0_25px_rgba(34,211,238,0.2)]"
+                                  className={`flex items-center gap-3 rounded-lg bg-signal-400 px-5 py-3 text-sm font-semibold text-ink-950 transition-all max-sm:w-full max-sm:justify-center hover:bg-cyan-300 hover:shadow-[0_0_25px_rgba(34,211,238,0.2)]`}
                                 >
                                   Enter {workspace.title} Workspace
                                   <span>→</span>
